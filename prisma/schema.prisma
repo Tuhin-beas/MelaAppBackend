@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ARTISAN_SHOP_OWNER
+  TAGGED_VOLUNTEER
+  FIELD_SUPERVISOR_AUDITOR
+  ASSISTANT_BILLING_OPERATOR
+}
+
+enum ProductStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  INACTIVE
+}
+
+enum BillMode {
+  ONLINE
+  OFFLINE
+}
+
+enum BillSyncStatus {
+  SYNCED
+  PENDING
+}
+
+enum BulkOrderStatus {
+  CONFIRMED
+  BOOKED
+  IN_PRODUCTION
+  DELIVERED
+  CANCELLED
+}
+
+model Shop {
+  id                String   @id @default(uuid())
+  shopId            String   @unique @map("shop_id") @db.VarChar(30)
+  stallNo           String   @map("stall_no") @db.VarChar(20)
+  shgName           String   @map("shg_name") @db.VarChar(150)
+  melaName          String   @map("mela_name") @db.VarChar(150)
+  isOnline          Boolean  @default(true) @map("is_online")
+  shadowZoneEnabled Boolean  @default(true) @map("shadow_zone_enabled")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  users      User[]
+  products   Product[]
+  bills      Bill[]
+  bulkOrders BulkOrder[]
+  reviews    CustomerReview[]
+
+  @@map("shops")
+}
+
+model User {
+  id           String    @id @default(uuid())
+  mobileNumber String    @unique @map("mobile_number") @db.VarChar(20)
+  userCode     String?   @unique @map("user_code") @db.VarChar(30)
+  pinHash      String    @map("pin_hash")
+  fullName     String    @map("full_name") @db.VarChar(120)
+  role         UserRole  @default(ARTISAN_SHOP_OWNER)
+  shopId       String    @map("shop_id") @db.VarChar(30)
+  stallNo      String    @map("stall_no") @db.VarChar(20)
+  shgName      String?   @map("shg_name") @db.VarChar(150)
+  assignedMela String    @map("assigned_mela") @db.VarChar(150)
+  isActive     Boolean   @default(true) @map("is_active")
+  lastLoginAt  DateTime? @map("last_login_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  shop       Shop        @relation(fields: [shopId], references: [shopId], onDelete: Restrict, onUpdate: Cascade)
+  bills      Bill[]
+  bulkOrders BulkOrder[]
+
+  @@map("users")
+}
+
+model Product {
+  id              String        @id @default(uuid())
+  shopId          String        @map("shop_id") @db.VarChar(30)
+  code            String?       @map("product_code") @db.VarChar(40)
+  name            String        @db.VarChar(150)
+  shortName       String?       @map("short_name") @db.VarChar(100)
+  unit            String        @db.VarChar(30)
+  unitClauseLabel String        @default("Unit") @map("unit_clause_label") @db.VarChar(60)
+  eventPrice      Decimal       @map("event_price") @db.Decimal(10, 2)
+  status          ProductStatus @default(ACTIVE)
+  isLegacyReused  Boolean       @default(false) @map("is_legacy_reused")
+  badge           String?       @db.VarChar(60)
+  submittedBy     String?       @map("submitted_by") @db.VarChar(120)
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+
+  shop        Shop                @relation(fields: [shopId], references: [shopId], onDelete: Cascade, onUpdate: Cascade)
+  unitOptions ProductUnitOption[]
+  billItems   BillItem[]
+
+  @@unique([shopId, name])
+  @@index([shopId, status])
+  @@index([shopId, isLegacyReused])
+  @@map("products")
+}
+
+model ProductUnitOption {
+  id          String   @id @default(uuid())
+  productId   String   @map("product_id")
+  label       String   @db.VarChar(80)
+  cleanUnit   String   @map("clean_unit") @db.VarChar(30)
+  ratePerUnit Decimal  @map("rate_per_unit") @db.Decimal(12, 2)
+  isDefault   Boolean  @default(false) @map("is_default")
+  sortOrder   Int      @default(0) @map("sort_order")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([productId, sortOrder])
+  @@map("product_unit_options")
+}
+
+model Bill {
+  id               String         @id @default(uuid())
+  shopId           String         @map("shop_id") @db.VarChar(30)
+  billNo           String         @unique @map("bill_no") @db.VarChar(40)
+  melaName         String         @map("mela_name") @db.VarChar(150)
+  billedByUserId   String?        @map("billed_by_user_id")
+  billedByName     String         @map("billed_by_name") @db.VarChar(120)
+  billedByRole     String         @map("billed_by_role") @db.VarChar(60)
+  customerName     String?        @map("customer_name") @db.VarChar(120)
+  customerPhone    String?        @map("customer_phone") @db.VarChar(30)
+  itemCount        Int            @map("item_count")
+  totalAmount      Decimal        @map("total_amount") @db.Decimal(12, 2)
+  mode             BillMode       @default(ONLINE)
+  syncStatus       BillSyncStatus @default(SYNCED) @map("sync_status")
+  isReprintReady   Boolean        @default(true) @map("is_reprint_ready")
+  reprintCount     Int            @default(0) @map("reprint_count")
+  whatsappSharedAt DateTime?      @map("whatsapp_shared_at")
+  billedAt         DateTime       @default(now()) @map("billed_at")
+  syncedAt         DateTime?      @map("synced_at")
+  createdAt        DateTime       @default(now()) @map("created_at")
+  updatedAt        DateTime       @updatedAt @map("updated_at")
+
+  shop         Shop       @relation(fields: [shopId], references: [shopId], onDelete: Cascade, onUpdate: Cascade)
+  billedByUser User?      @relation(fields: [billedByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  items        BillItem[]
+
+  @@index([shopId, syncStatus])
+  @@index([shopId, billedByName, billedByRole])
+  @@index([shopId, billedAt])
+  @@map("bills")
+}
+
+model BillItem {
+  id          String   @id @default(uuid())
+  billId      String   @map("bill_id")
+  productId   String?  @map("product_id")
+  productName String   @map("product_name") @db.VarChar(150)
+  shortName   String   @map("short_name") @db.VarChar(100)
+  quantity    Decimal  @db.Decimal(12, 3)
+  unitLabel   String   @map("unit_label") @db.VarChar(80)
+  cleanUnit   String   @map("clean_unit") @db.VarChar(30)
+  ratePerUnit Decimal  @map("rate_per_unit") @db.Decimal(12, 2)
+  lineTotal   Decimal  @map("line_total") @db.Decimal(12, 2)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  bill    Bill     @relation(fields: [billId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  product Product? @relation(fields: [productId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([billId])
+  @@map("bill_items")
+}
+
+model BulkOrder {
+  id              String          @id @default(uuid())
+  shopId          String          @map("shop_id") @db.VarChar(30)
+  orderCode       String          @unique @map("order_code") @db.VarChar(30)
+  melaName        String          @default("State Sabala Mela 2026") @map("mela_name") @db.VarChar(150)
+  buyerName       String          @map("buyer_name") @db.VarChar(150)
+  productDetails  String?         @map("product_details") @db.VarChar(255)
+  productSummary  String          @map("product_summary") @db.VarChar(255)
+  status          BulkOrderStatus @default(BOOKED)
+  estimatedValue  Decimal         @map("estimated_value") @db.Decimal(12, 2)
+  createdByUserId String?         @map("created_by_user_id")
+  createdByName   String?         @map("created_by_name") @db.VarChar(120)
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  shop          Shop  @relation(fields: [shopId], references: [shopId], onDelete: Cascade, onUpdate: Cascade)
+  createdByUser User? @relation(fields: [createdByUserId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([shopId, status])
+  @@index([shopId, createdAt])
+  @@map("bulk_orders")
+}
+
+model CustomerReview {
+  id           String   @id @default(uuid())
+  shopId       String   @map("shop_id") @db.VarChar(30)
+  billNo       String?  @map("bill_no") @db.VarChar(40)
+  rating       Int
+  feedback     String?  @db.Text
+  customerName String?  @map("customer_name") @db.VarChar(120)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([shopId])
+  @@index([billNo])
+  @@map("customer_reviews")
+}
